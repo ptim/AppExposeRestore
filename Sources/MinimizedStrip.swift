@@ -1,6 +1,12 @@
 import AppKit
 
 final class MinimizedStrip: NSObject {
+    private struct Card {
+        let highlight: NSView
+        let title: NSView
+        var selectedTitle: NSView?
+    }
+
     private var panel: NSPanel?
     private var windows: [MinimizedWindow] = []
     private var raiseOnRestore = true
@@ -13,7 +19,10 @@ final class MinimizedStrip: NSObject {
     private weak var previewScroll: NSScrollView?
     private var previewLeftInset: CGFloat = 0
     private var generation = 0
+    private let keyboard = KeyboardCapture()
     private var outsideClickMonitor: Any?
+    private var navigator = StripNavigator(count: 0, mode: .overExpose)
+    private var cards: [Card] = []
     var onRestore: ((Bool) -> Void)?
     var onClose: (() -> Void)?
     var onBeforeAutomaticRestore: (() -> Void)?
@@ -54,6 +63,7 @@ final class MinimizedStrip: NSObject {
         for (index, window) in windows.enumerated() {
             let midX = previewLeftInset + (CGFloat(index) + 0.5) * pitch
             let thumbnail = StripAppearance.thumbnailFrame(window: window.frame?.size, midX: midX)
+            let highlight = StripAppearance.highlight(around: thumbnail)
 
             let preview = NSImageView(frame: thumbnail)
             preview.image = window.application.icon
@@ -76,8 +86,17 @@ final class MinimizedStrip: NSObject {
             button.setAccessibilityLabel(L10n.format("strip.restore", window.displayTitle))
 
             let title = StripAppearance.title(window.displayTitle, midX: midX)
-            [preview, button, title].forEach(row.addSubview)
+            [highlight, preview, button, title].forEach(row.addSubview)
+            cards.append(Card(highlight: highlight, title: title))
         }
+        // Above every card, because it is wider than one.
+        for (index, window) in windows.enumerated() {
+            let midX = previewLeftInset + (CGFloat(index) + 0.5) * pitch
+            let selectedTitle = StripAppearance.selectedTitle(window.displayTitle, midX: midX, rowWidth: rowWidth)
+            row.addSubview(selectedTitle)
+            cards[index].selectedTitle = selectedTitle
+        }
+        highlight(nil)
         scroll.documentView = row
         scroll.setAccessibilityLabel(L10n.format("strip.heading", appName))
         // No backdrop: clicks between the cards fall through to App Exposé.
@@ -87,6 +106,12 @@ final class MinimizedStrip: NSObject {
 
         panel = newPanel
         newPanel.orderFrontRegardless()
+
+        navigator = StripNavigator(count: windows.count, mode: raiseOnRestore ? .standalone : .overExpose)
+        // Without Accessibility there is no tap; do not suggest that keys work.
+        if keyboard.start({ [weak self] code, flags, isRepeat in
+            self?.handleKey(code, flags: flags, isRepeat: isRepeat) ?? false
+        }) { highlight(navigator.selection) }
 
         // App Exposé closes itself on a backdrop click. Opened from the menu, the
         // row has to notice clicks elsewhere. This sees other apps' clicks only.
@@ -148,10 +173,51 @@ final class MinimizedStrip: NSObject {
         })
     }
 
+    private func handleKey(_ code: Int64, flags: CGEventFlags, isRepeat: Bool) -> Bool {
+        let outcome = navigator.handle(keyCode: code, flags: flags, isRepeat: isRepeat)
+        switch outcome {
+        case .pass: return false
+        case .swallow: return true
+        case .select(let index):
+            highlight(index)
+            return true
+        // The tap is torn down by these, so leave its callback first.
+        case .activate(let index):
+            let current = generation
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == current else { return }
+                self.restore(at: index)
+            }
+            return true
+        case .close, .closeAndPass:
+            let current = generation
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.generation == current else { return }
+                self.close()
+            }
+            return outcome == .close
+        }
+    }
+
+    private func highlight(_ index: Int?) {
+        for (position, card) in cards.enumerated() {
+            let selected = position == index
+            card.highlight.isHidden = !selected
+            card.selectedTitle?.isHidden = !selected
+            card.title.isHidden = selected
+        }
+        if let index, cards.indices.contains(index) {
+            let view = cards[index].highlight
+            view.scrollToVisible(view.bounds.insetBy(dx: (view.bounds.width - StripAppearance.pitch) / 2, dy: 0))
+        }
+    }
+
     func hide() {
         generation += 1
+        keyboard.stop()
         if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
         outsideClickMonitor = nil
+        cards = []
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         scrollObserver = nil
         previewScroll = nil

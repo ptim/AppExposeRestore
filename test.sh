@@ -24,6 +24,7 @@ start_test() {
   pids+=($!)
 }
 
+start_test StripNavigatorTests StripNavigator.swift
 start_test DockListTests DockList.swift
 start_test ExposeSurfaceTests ExposeSurface.swift
 start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift

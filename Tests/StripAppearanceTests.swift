@@ -12,6 +12,11 @@ struct StripAppearanceTests {
 
         let long = String(repeating: "Long title ", count: 20)
         precondition(StripAppearance.title(long, midX: 500).frame.width <= StripAppearance.titleWidth)
+        for midX in [CGFloat(107), 893] {
+            let pill = StripAppearance.selectedTitle(long, midX: midX, rowWidth: 1000).frame
+            precondition(pill.minX >= 0 && pill.maxX <= 1000)
+        }
+        precondition(StripAppearance.selectedTitle("Short", midX: 500, rowWidth: 1000).frame.midX == 500)
         print("StripAppearanceTests passed")
     }
 }

@@ -124,10 +124,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if exposing != wasExposing {
             wasExposing = exposing
             attemptedThisSession = false
-            if !exposing, !manualDisplay { strip.hide() }
+            // However it was opened, a strip must not outlive App Exposé: it
+            // would keep taking the Down Arrow from every other app.
+            if !exposing {
+                strip.hide()
+                manualDisplay = false
+            }
         }
         if exposing, preferences.automaticDisplay, !attemptedThisSession {
             attemptedThisSession = true
+            manualDisplay = false
             _ = showForLastApplication()
         }
         if !surface.overview { completePendingRaise() }
