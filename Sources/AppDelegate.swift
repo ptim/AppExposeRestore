@@ -15,8 +15,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var previewsItem: NSMenuItem!
     private var lastApplication: NSRunningApplication?
     private var wasExposing = false
-    private var attemptedThisSession = false
+    private var shownProcessID: pid_t?
+    private var lookupAttempts = 0
+    private var switcherSelection: (app: NSRunningApplication, time: TimeInterval)?
+    private var modifierMonitor: Any?
+    private var fastPollingDeadline: TimeInterval = 0
     private var manualDisplay = false
+    private var lastLookupAllowed: Bool?
     private var previewGrantPendingRestart = false
     private var timer: Timer?
     private var pollingInterval: TimeInterval = 0.25
@@ -54,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
+        if let modifierMonitor { NSEvent.removeMonitor(modifierMonitor) }
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         strip.hide()
         pendingRaise = nil
@@ -117,13 +123,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func tick() {
         let surface = detector.snapshot()
         let exposing = surface.applicationExpose
-        schedulePolling(every: exposing ? 0.05 : 0.25)
+        let now = ProcessInfo.processInfo.systemUptime
+        installModifierMonitorIfPossible()
+        let modifiers = CGEventSource.flagsState(.combinedSessionState)
+        if !modifiers.isDisjoint(with: [.maskCommand, .maskControl]) { fastPollingDeadline = now + 1 }
+        schedulePolling(every: exposing || now < fastPollingDeadline ? 0.05 : 0.25)
+        // Until App Exposé is up, remember what Command-Tab is pointing at.
+        if !wasExposing, modifiers.contains(.maskCommand),
+           let selected = eligible(AppSwitcher.selectedApplication()) {
+            switcherSelection = (selected, now)
+        }
         if !exposing, let frontmost = eligible(NSWorkspace.shared.frontmostApplication) {
             lastApplication = frontmost
         }
         if exposing != wasExposing {
             wasExposing = exposing
-            attemptedThisSession = false
+            shownProcessID = nil
+            lookupAttempts = 0
+            if exposing, let selection = switcherSelection, now - selection.time < 0.6 {
+                lastApplication = selection.app
+            }
+            switcherSelection = nil
             // However it was opened, a strip must not outlive App Exposé: it
             // would keep taking the Down Arrow from every other app.
             if !exposing {
@@ -131,15 +151,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 manualDisplay = false
             }
         }
-        if exposing, preferences.automaticDisplay, !attemptedThisSession {
-            attemptedThisSession = true
-            manualDisplay = false
-            _ = showForLastApplication()
-        }
+        if exposing { showAutomatically() }
         if !surface.overview { completePendingRaise() }
         if pendingRaise != nil, ProcessInfo.processInfo.systemUptime > pendingRaiseDeadline {
             pendingRaise = nil
             RestoreTrace.mark("deferred raise expired")
+        }
+    }
+
+    /// Shows the strip once per app. App Exposé can move on to another app.
+    private func showAutomatically() {
+        guard preferences.automaticDisplay, let app = lastApplication,
+              shownProcessID != app.processIdentifier else { return }
+        strip.hide()
+        manualDisplay = false
+        lookupAttempts += 1
+        if showForLastApplication() || lastLookupAllowed == true || lookupAttempts >= 3 {
+            shownProcessID = app.processIdentifier
+            lookupAttempts = 0
+        }
+    }
+
+    /// Delivers modifier changes only, never typed keys. It makes the app notice
+    /// App Exposé before a quick second press of the Down Arrow.
+    private func installModifierMonitorIfPossible() {
+        guard modifierMonitor == nil, AXIsProcessTrusted() else { return }
+        modifierMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            guard let self, !event.modifierFlags.isDisjoint(with: [.command, .control]) else { return }
+            self.fastPollingDeadline = ProcessInfo.processInfo.systemUptime + 1
+            self.schedulePolling(every: 0.05)
         }
     }
 
@@ -172,7 +212,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func lookUpLastApplication() -> WindowLookup? {
         guard let app = lastApplication, !app.isTerminated else { return nil }
-        return AccessibilityWindows.minimizedWindows(of: app)
+        let lookup = AccessibilityWindows.minimizedWindows(of: app)
+        lastLookupAllowed = lookup.error == nil
+        return lookup
     }
 
     /// Says what the item will do, or why it cannot do anything.
@@ -243,10 +285,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         preferences.automaticDisplay.toggle()
         automaticItem.state = preferences.automaticDisplay ? .on : .off
         if !preferences.automaticDisplay, !manualDisplay { strip.hide() }
-        if preferences.automaticDisplay, wasExposing {
-            attemptedThisSession = true
-            _ = showForLastApplication()
-        }
+        shownProcessID = nil
+        if wasExposing { showAutomatically() }
     }
 
     @objc private func togglePreviews() {

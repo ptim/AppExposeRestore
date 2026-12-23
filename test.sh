@@ -25,6 +25,7 @@ start_test() {
 }
 
 start_test StripNavigatorTests StripNavigator.swift
+start_test AppSwitcherTests AppSwitcher.swift
 start_test DockListTests DockList.swift
 start_test ExposeSurfaceTests ExposeSurface.swift
 start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift
