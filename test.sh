@@ -24,6 +24,7 @@ start_test() {
   pids+=($!)
 }
 
+start_test DockListTests DockList.swift
 start_test ExposeSurfaceTests ExposeSurface.swift
 start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift
 start_test AccessibilityWindowsTests AccessibilityWindows.swift Localization.swift RestoreTrace.swift

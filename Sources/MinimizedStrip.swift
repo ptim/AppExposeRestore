@@ -13,12 +13,11 @@ final class MinimizedStrip: NSObject {
     private weak var previewScroll: NSScrollView?
     private var previewLeftInset: CGFloat = 0
     private var generation = 0
+    private var outsideClickMonitor: Any?
     var onRestore: ((Bool) -> Void)?
     var onClose: (() -> Void)?
     var onBeforeAutomaticRestore: (() -> Void)?
     var onDeferredRaise: ((MinimizedWindow) -> Void)?
-
-    var isVisible: Bool { panel?.isVisible == true }
 
     func show(_ windows: [MinimizedWindow], appName: String, raiseOnRestore: Bool,
               showsPreviews: Bool) {
@@ -30,12 +29,10 @@ final class MinimizedStrip: NSObject {
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let screen else { return }
 
-        let cardPitch: CGFloat = 216
-        let width = min(screen.visibleFrame.width - 64, max(330, CGFloat(windows.count) * cardPitch + 32))
-        let frame = NSRect(x: screen.visibleFrame.midX - width / 2,
-                           y: screen.visibleFrame.minY + 20,
-                           width: width,
-                           height: 212)
+        let pitch = StripAppearance.pitch
+        let width = screen.frame.width
+        let bottom = max(screen.visibleFrame.minY, screen.frame.minY + DockList.height(on: screen))
+        let frame = NSRect(x: screen.frame.minX, y: bottom + 16, width: width, height: StripAppearance.height)
         let newPanel = NSPanel(contentRect: frame,
                                styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered,
@@ -44,74 +41,60 @@ final class MinimizedStrip: NSObject {
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
-        newPanel.hasShadow = true
+        newPanel.hasShadow = false
         newPanel.hidesOnDeactivate = false
 
-        let appearance = StripAppearance.stripBackground(size: frame.size)
-        let background = appearance.content
-
-        let heading = NSTextField(labelWithString: L10n.format("strip.heading", appName))
-        heading.font = .systemFont(ofSize: 13, weight: .semibold)
-        heading.textColor = .secondaryLabelColor
-        heading.frame = NSRect(x: 18, y: 178, width: width - 72, height: 20)
-        background.addSubview(heading)
-
-        let closeButton = NSButton(title: "✕", target: self, action: #selector(closeClicked))
-        closeButton.isBordered = false
-        closeButton.frame = NSRect(x: width - 42, y: 174, width: 26, height: 26)
-        background.addSubview(closeButton)
-
-        let scroll = NSScrollView(frame: NSRect(x: 16, y: 12, width: width - 32, height: 150))
+        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: frame.size))
         scroll.drawsBackground = false
-        scroll.hasHorizontalScroller = CGFloat(windows.count) * cardPitch > width - 32
+        scroll.hasHorizontalScroller = false
         scroll.hasVerticalScroller = false
-        scroll.autohidesScrollers = true
-        let rowWidth = max(width - 32, CGFloat(windows.count) * cardPitch)
-        let row = NSView(frame: NSRect(x: 0, y: 0, width: rowWidth, height: 146))
-        let leftInset = max(0, (rowWidth - CGFloat(windows.count) * cardPitch) / 2)
-        previewLeftInset = leftInset
+        let rowWidth = max(width, CGFloat(windows.count) * pitch)
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: rowWidth, height: frame.height))
+        previewLeftInset = (rowWidth - CGFloat(windows.count) * pitch) / 2
         for (index, window) in windows.enumerated() {
-            let card = StripAppearance.cardBackground(size: NSSize(width: 208, height: 144))
-            card.root.frame.origin = NSPoint(x: leftInset + CGFloat(index) * cardPitch, y: 0)
+            let midX = previewLeftInset + (CGFloat(index) + 0.5) * pitch
+            let thumbnail = StripAppearance.thumbnailFrame(window: window.frame?.size, midX: midX)
 
-            let preview = NSImageView(frame: NSRect(x: 8, y: 30, width: 192, height: 106))
+            let preview = NSImageView(frame: thumbnail)
             preview.image = window.application.icon
             preview.imageScaling = .scaleProportionallyDown
             preview.wantsLayer = true
-            preview.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.2).cgColor
-            preview.layer?.cornerRadius = 5
+            preview.layer?.backgroundColor = NSColor(white: 0.15, alpha: 0.85).cgColor
+            preview.layer?.cornerRadius = 3
             preview.layer?.masksToBounds = true
-            card.content.addSubview(preview)
             previewViews[index] = preview
 
-            let title = NSTextField(labelWithString: window.title)
-            title.font = .systemFont(ofSize: 11)
-            title.alignment = .center
-            title.lineBreakMode = .byTruncatingMiddle
-            title.frame = NSRect(x: 6, y: 5, width: 196, height: 18)
-            card.content.addSubview(title)
-
-            let button = NSButton(frame: card.content.bounds)
+            let button = NSButton(frame: thumbnail)
             button.title = ""
             button.isBordered = false
             button.isTransparent = true
-            button.lineBreakMode = .byTruncatingMiddle
             button.tag = index
             button.target = self
             button.action = #selector(windowClicked(_:))
             _ = button.sendAction(on: .leftMouseDown)
             button.toolTip = window.title
             button.setAccessibilityLabel(L10n.format("strip.restore", window.title))
-            card.content.addSubview(button)
-            row.addSubview(card.root)
+
+            let title = StripAppearance.title(window.title, midX: midX)
+            [preview, button, title].forEach(row.addSubview)
         }
         scroll.documentView = row
-        background.addSubview(scroll)
-        newPanel.contentView = appearance.root
-        newPanel.invalidateShadow()
+        scroll.setAccessibilityLabel(L10n.format("strip.heading", appName))
+        // No backdrop: clicks between the cards fall through to App Exposé.
+        let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        content.addSubview(scroll)
+        newPanel.contentView = content
 
         panel = newPanel
         newPanel.orderFrontRegardless()
+
+        // App Exposé closes itself on a backdrop click. Opened from the menu, the
+        // row has to notice clicks elsewhere. This sees other apps' clicks only.
+        if raiseOnRestore {
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown]
+            ) { [weak self] _ in self?.close() }
+        }
 
         if showsPreviews && WindowPreviewCapture.isAuthorized {
             previewRequests = Dictionary(uniqueKeysWithValues: windows.enumerated().compactMap { index, window in
@@ -132,7 +115,7 @@ final class MinimizedStrip: NSObject {
 
     private func queueVisiblePreviews() {
         guard let scroll = previewScroll, !previewRequests.isEmpty else { return }
-        let indices = PreviewViewport.indices(total: windows.count, pitch: 216,
+        let indices = PreviewViewport.indices(total: windows.count, pitch: StripAppearance.pitch,
                                               leftInset: previewLeftInset,
                                               visible: scroll.contentView.bounds)
         for index in indices where !requestedPreviews.contains(index) {
@@ -156,7 +139,8 @@ final class MinimizedStrip: NSObject {
             guard let self, self.generation == currentGeneration else { return }
             self.previewViews[index]?.image = NSImage(cgImage: image,
                                                        size: NSSize(width: image.width, height: image.height))
-            self.previewViews[index]?.imageScaling = .scaleProportionallyUpOrDown
+            self.previewViews[index]?.imageScaling = .scaleAxesIndependently
+            self.previewViews[index]?.layer?.backgroundColor = nil
         }, onFinished: { [weak self] in
             guard let self, self.generation == currentGeneration else { return }
             self.previewTask = nil
@@ -166,6 +150,8 @@ final class MinimizedStrip: NSObject {
 
     func hide() {
         generation += 1
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
         scrollObserver = nil
         previewScroll = nil
@@ -180,12 +166,14 @@ final class MinimizedStrip: NSObject {
         previewViews = [:]
     }
 
-    @objc private func closeClicked() { hide(); onClose?() }
+    private func close() { hide(); onClose?() }
 
-    @objc private func windowClicked(_ sender: NSButton) {
-        guard windows.indices.contains(sender.tag) else { return }
+    @objc private func windowClicked(_ sender: NSButton) { restore(at: sender.tag) }
+
+    private func restore(at index: Int) {
+        guard windows.indices.contains(index) else { return }
         RestoreTrace.mark("card action")
-        let selected = windows[sender.tag]
+        let selected = windows[index]
         let shouldRaise = raiseOnRestore
         hide()
         RestoreTrace.mark("panel closed")
