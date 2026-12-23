@@ -11,7 +11,7 @@ run_test() {
   local name="$1"; shift
   local mode=(-parse-as-library) arguments=()
   if [[ "$name" == LocalizationTests ]]; then mode=(); arguments=("$root_dir/Resources"); fi
-  xcrun swiftc $mode -module-cache-path "$test_dir/modulecache" \
+  xcrun swiftc -import-objc-header "$root_dir/Sources/WindowID.h" $mode -module-cache-path "$test_dir/modulecache" \
     "${@/#/$root_dir/Sources/}" "$root_dir/Tests/$name.swift" -o "$test_dir/$name"
   "$test_dir/$name" $arguments
 }

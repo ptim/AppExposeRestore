@@ -5,6 +5,8 @@ struct WindowPreviewRequest {
     let processID: pid_t
     let frame: CGRect
     let title: String
+    /// 0 if unknown.
+    var windowID: CGWindowID = 0
 }
 
 struct WindowPreviewCandidate {
@@ -21,6 +23,12 @@ enum WindowPreviewMatcher {
                       to candidates: [WindowPreviewCandidate]) -> [Int: CGWindowID] {
         var proposed: [Int: CGWindowID] = [:]
         for request in requests {
+            if request.windowID != 0, candidates.contains(where: {
+                $0.windowID == request.windowID && $0.processID == request.processID
+            }) {
+                proposed[request.index] = request.windowID
+                continue
+            }
             let matches = candidates.filter {
                 $0.processID == request.processID && !$0.isOnScreen &&
                 $0.frame.width >= 120 && $0.frame.height >= 100 &&

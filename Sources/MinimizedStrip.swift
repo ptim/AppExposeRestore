@@ -118,7 +118,8 @@ final class MinimizedStrip: NSObject {
                 guard let frame = window.frame else { return nil }
                 return (index, WindowPreviewRequest(index: index,
                                                     processID: window.application.processIdentifier,
-                                                    frame: frame, title: window.title))
+                                                    frame: frame, title: window.title,
+                                                    windowID: ExposeWindowID(window.element)))
             })
             previewScroll = scroll
             scroll.contentView.postsBoundsChangedNotifications = true
