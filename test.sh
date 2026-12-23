@@ -2,64 +2,40 @@
 set -euo pipefail
 
 root_dir="${0:A:h}"
-test_dir="$(mktemp -d /private/tmp/app-expose-restore-tests.XXXXXXXX)"
+test_dir="$(mktemp -d "${TMPDIR:-/tmp}/app-expose-restore-tests.XXXXXXXX")"
 trap 'rm -rf "$test_dir"' EXIT
-developer_dir="/Applications/Xcode.app/Contents/Developer"
-if [[ ! -d "$developer_dir" ]]; then
-  developer_dir="$(xcode-select -p)"
-fi
-mkdir -p "$test_dir/modulecache"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -parse-as-library -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/ExposeSurface.swift" "$root_dir/Tests/ExposeSurfaceTests.swift" \
-  -o "$test_dir/expose-surface-tests"
-"$test_dir/expose-surface-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -parse-as-library -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/WindowPreviewMatcher.swift" "$root_dir/Tests/WindowPreviewMatcherTests.swift" \
-  -o "$test_dir/window-preview-matcher-tests"
-"$test_dir/window-preview-matcher-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -parse-as-library -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/AccessibilityWindows.swift" "$root_dir/Sources/Localization.swift" \
-  "$root_dir/Sources/RestoreTrace.swift" \
-  "$root_dir/Tests/AccessibilityWindowsTests.swift" \
-  -o "$test_dir/accessibility-windows-tests"
-"$test_dir/accessibility-windows-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -parse-as-library -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/AppPreferences.swift" "$root_dir/Tests/AppPreferencesTests.swift" \
-  -o "$test_dir/app-preferences-tests"
-"$test_dir/app-preferences-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -parse-as-library -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/PreviewViewport.swift" "$root_dir/Tests/PreviewViewportTests.swift" \
-  -o "$test_dir/preview-viewport-tests"
-"$test_dir/preview-viewport-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Sources/AppPreferences.swift" "$root_dir/Sources/Localization.swift" \
-  "$root_dir/Sources/StripAppearance.swift" \
-  "$root_dir/Sources/SettingsWindowController.swift" \
-  "$root_dir/Tests/StripAppearanceTests.swift" \
-  -o "$test_dir/strip-appearance-tests"
-"$test_dir/strip-appearance-tests"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$test_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$test_dir/modulecache" \
-xcrun swiftc -module-cache-path "$test_dir/modulecache" \
-  "$root_dir/Tests/LocalizationTests.swift" \
-  -o "$test_dir/localization-tests"
-"$test_dir/localization-tests" "$root_dir/Resources"
+export CLANG_MODULE_CACHE_PATH="$test_dir/modulecache"
+
+# run_test <test name> <source names…>: compile the test with only those sources.
+run_test() {
+  local name="$1"; shift
+  local mode=(-parse-as-library) arguments=()
+  if [[ "$name" == LocalizationTests ]]; then mode=(); arguments=("$root_dir/Resources"); fi
+  xcrun swiftc -import-objc-header "$root_dir/Sources/WindowID.h" $mode -module-cache-path "$test_dir/modulecache" \
+    "${@/#/$root_dir/Sources/}" "$root_dir/Tests/$name.swift" -o "$test_dir/$name"
+  "$test_dir/$name" $arguments
+}
+
+# Tests are independent, so run them four at a time. Any failure fails the script.
+pids=()
+start_test() {
+  while (( ${#${(f)"$(jobs -pr)"}} >= 4 )); do sleep 0.05; done
+  run_test "$@" &
+  pids+=($!)
+}
+
+start_test StripNavigatorTests StripNavigator.swift
+start_test AppSwitcherTests AppSwitcher.swift
+start_test DockListTests DockList.swift
+start_test ExposeSurfaceTests ExposeSurface.swift
+start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift
+start_test AccessibilityWindowsTests AccessibilityWindows.swift Localization.swift RestoreTrace.swift
+start_test AppPreferencesTests AppPreferences.swift
+start_test PreviewViewportTests PreviewViewport.swift
+start_test StripAppearanceTests StripAppearance.swift
+start_test LocalizationTests
+
+failed=0
+for pid in $pids; do wait "$pid" || failed=1; done
+(( failed == 0 )) || { echo "error: tests failed" >&2; exit 1; }
+echo "All ${#pids} tests passed"

@@ -3,17 +3,20 @@ import Foundation
 final class AppPreferences {
     private enum Key {
         static let automatic = "automaticDisplay"
-        static let menuBarIcon = "showMenuBarIcon"
         static let previews = "showWindowPreviews"
     }
 
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    /// Before macOS 27, App Exposé still shows minimized windows itself.
+    static var systemNeedsStrip: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
+    init(defaults: UserDefaults = .standard, automaticByDefault: Bool = AppPreferences.systemNeedsStrip) {
         self.defaults = defaults
         defaults.register(defaults: [
-            Key.automatic: true,
-            Key.menuBarIcon: true,
+            Key.automatic: automaticByDefault,
             Key.previews: true
         ])
     }
@@ -21,11 +24,6 @@ final class AppPreferences {
     var automaticDisplay: Bool {
         get { defaults.bool(forKey: Key.automatic) }
         set { defaults.set(newValue, forKey: Key.automatic) }
-    }
-
-    var showMenuBarIcon: Bool {
-        get { defaults.bool(forKey: Key.menuBarIcon) }
-        set { defaults.set(newValue, forKey: Key.menuBarIcon) }
     }
 
     var showPreviews: Bool {

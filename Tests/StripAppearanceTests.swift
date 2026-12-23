@@ -4,33 +4,19 @@ import AppKit
 struct StripAppearanceTests {
     static func main() {
         _ = NSApplication.shared
-        let strip = StripAppearance.stripBackground(size: NSSize(width: 330, height: 212))
-        guard let stripMask = (strip.root as? NSVisualEffectView)?.maskImage,
-              stripMask.size == strip.root.bounds.size,
-              let maskData = stripMask.tiffRepresentation,
-              let maskPixels = NSBitmapImageRep(data: maskData) else {
-            fatalError("Strip needs a full-size material mask")
-        }
-        precondition(maskPixels.colorAt(x: 0, y: 0)?.alphaComponent == 0)
-        precondition((maskPixels.colorAt(x: maskPixels.pixelsWide / 2,
-                                         y: maskPixels.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.99)
-        let size = NSSize(width: 208, height: 144)
-        let card = StripAppearance.cardBackground(size: size)
+        let wide = StripAppearance.thumbnailFrame(window: CGSize(width: 1600, height: 1000), midX: 500)
+        precondition(wide.size == NSSize(width: 120, height: 75) && wide.midX == 500)
+        let tall = StripAppearance.thumbnailFrame(window: CGSize(width: 500, height: 1000), midX: 500)
+        precondition(tall.height == 75 && tall.width == 38 && tall.midY == wide.midY)
+        precondition(StripAppearance.thumbnailFrame(window: nil, midX: 0).width == 120)
 
-        if #available(macOS 26.0, *) {
-            precondition((card.root as? NSGlassEffectView)?.style == .clear)
-        } else {
-            precondition(card.root is NSVisualEffectView)
+        let long = String(repeating: "Long title ", count: 20)
+        precondition(StripAppearance.title(long, midX: 500).frame.width <= StripAppearance.titleWidth)
+        for midX in [CGFloat(107), 893] {
+            let pill = StripAppearance.selectedTitle(long, midX: midX, rowWidth: 1000).frame
+            precondition(pill.minX >= 0 && pill.maxX <= 1000)
         }
-
-        let settings = SettingsWindowController(preferences: AppPreferences())
-        guard let content = settings.window?.contentView else { fatalError("Settings content unavailable") }
-        func descendants(of view: NSView) -> [NSView] {
-            view.subviews.flatMap { [$0] + descendants(of: $0) }
-        }
-        let controls = descendants(of: content)
-        precondition(controls.compactMap { $0 as? NSButton }.count == 3)
-        precondition(!controls.contains { $0 is NSPopUpButton })
+        precondition(StripAppearance.selectedTitle("Short", midX: 500, rowWidth: 1000).frame.midX == 500)
         print("StripAppearanceTests passed")
     }
 }
