@@ -4,6 +4,8 @@ import ApplicationServices
 struct MinimizedWindow {
     let element: AXUIElement
     let title: String
+    /// Shorter title that the Dock uses, if known.
+    var displayTitle: String
     let application: NSRunningApplication
     let frame: CGRect?
 }
@@ -52,7 +54,7 @@ enum AccessibilityWindows {
             _ = AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &rawTitle)
             let title = (rawTitle as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             let displayTitle = title?.isEmpty == false ? title! : L10n.format("generic.window", index + 1)
-            return MinimizedWindow(element: element, title: displayTitle,
+            return MinimizedWindow(element: element, title: displayTitle, displayTitle: displayTitle,
                                    application: application, frame: frame(of: element))
         }
         return WindowLookup(windows: minimized, error: nil)

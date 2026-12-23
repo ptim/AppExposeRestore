@@ -197,7 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @discardableResult
     private func showForLastApplication() -> Bool {
         guard let lookup = lookUpLastApplication(), let app = lookup.windows.first?.application else { return false }
-        strip.show(lookup.windows, appName: app.localizedName ?? L10n.text("generic.app"), raiseOnRestore: !wasExposing,
+        let order = DockList.arrange(lookup.windows.map(\.title), dockTitles: DockList.minimizedTitles())
+        let windows = order.map { entry in
+            var window = lookup.windows[entry.index]
+            window.displayTitle = entry.title
+            return window
+        }
+        strip.show(windows, appName: app.localizedName ?? L10n.text("generic.app"), raiseOnRestore: !wasExposing,
                    showsPreviews: preferences.showPreviews)
         return true
     }

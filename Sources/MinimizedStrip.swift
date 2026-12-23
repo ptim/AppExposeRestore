@@ -72,10 +72,10 @@ final class MinimizedStrip: NSObject {
             button.target = self
             button.action = #selector(windowClicked(_:))
             _ = button.sendAction(on: .leftMouseDown)
-            button.toolTip = window.title
-            button.setAccessibilityLabel(L10n.format("strip.restore", window.title))
+            button.toolTip = window.displayTitle
+            button.setAccessibilityLabel(L10n.format("strip.restore", window.displayTitle))
 
-            let title = StripAppearance.title(window.title, midX: midX)
+            let title = StripAppearance.title(window.displayTitle, midX: midX)
             [preview, button, title].forEach(row.addSubview)
         }
         scroll.documentView = row
