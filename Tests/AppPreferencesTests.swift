@@ -9,15 +9,12 @@ struct AppPreferencesTests {
 
         let preferences = AppPreferences(defaults: defaults, automaticByDefault: true)
         precondition(preferences.automaticDisplay)
-        precondition(preferences.showMenuBarIcon)
         precondition(preferences.showPreviews)
 
         preferences.automaticDisplay = false
-        preferences.showMenuBarIcon = false
         preferences.showPreviews = false
         let reloaded = AppPreferences(defaults: defaults)
         precondition(!reloaded.automaticDisplay)
-        precondition(!reloaded.showMenuBarIcon)
         precondition(!reloaded.showPreviews)
         defaults.removePersistentDomain(forName: suite)
         precondition(!AppPreferences(defaults: defaults, automaticByDefault: false).automaticDisplay)

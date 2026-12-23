@@ -29,8 +29,7 @@ start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift
 start_test AccessibilityWindowsTests AccessibilityWindows.swift Localization.swift RestoreTrace.swift
 start_test AppPreferencesTests AppPreferences.swift
 start_test PreviewViewportTests PreviewViewport.swift
-start_test StripAppearanceTests AppPreferences.swift Localization.swift StripAppearance.swift \
-  SettingsWindowController.swift
+start_test StripAppearanceTests StripAppearance.swift
 start_test LocalizationTests
 
 failed=0

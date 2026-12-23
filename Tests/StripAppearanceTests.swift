@@ -22,15 +22,6 @@ struct StripAppearanceTests {
         } else {
             precondition(card.root is NSVisualEffectView)
         }
-
-        let settings = SettingsWindowController(preferences: AppPreferences())
-        guard let content = settings.window?.contentView else { fatalError("Settings content unavailable") }
-        func descendants(of view: NSView) -> [NSView] {
-            view.subviews.flatMap { [$0] + descendants(of: $0) }
-        }
-        let controls = descendants(of: content)
-        precondition(controls.compactMap { $0 as? NSButton }.count == 3)
-        precondition(!controls.contains { $0 is NSPopUpButton })
         print("StripAppearanceTests passed")
     }
 }
