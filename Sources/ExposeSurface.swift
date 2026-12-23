@@ -9,19 +9,22 @@ final class ExposeSurface {
         let overview: Bool
     }
 
-    private var dockPID: pid_t?
-    private var windowManagerPID: pid_t?
+    private var dock: NSRunningApplication?
+    private var windowManager: NSRunningApplication?
 
     init() { refreshProcesses() }
 
     func isVisible() -> Bool { snapshot().applicationExpose }
 
     func snapshot() -> Snapshot {
-        Self.classify(currentWindows(), dockPID: dockPID, windowManagerPID: windowManagerPID)
+        let windows = currentWindows()
+        return Self.classify(windows, dockPID: dock?.processIdentifier,
+                             windowManagerPID: windowManager?.processIdentifier)
     }
 
     private func currentWindows() -> [[String: Any]] {
-        if dockPID == nil || windowManagerPID == nil { refreshProcesses() }
+        // Dock and WindowManager get new process IDs whenever they restart.
+        if dock?.isTerminated != false || windowManager?.isTerminated != false { refreshProcesses() }
         return (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
     }
 
@@ -61,7 +64,7 @@ final class ExposeSurface {
     }
 
     private func refreshProcesses() {
-        dockPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
-        windowManagerPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.WindowManager").first?.processIdentifier
+        dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        windowManager = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.WindowManager").first
     }
 }
