@@ -2,24 +2,28 @@
 set -euo pipefail
 
 root_dir="${0:A:h}"
-archive_path="${root_dir:h}/AppExposeRestore.zip"
-build_dir="$(mktemp -d /private/tmp/app-expose-restore.XXXXXXXX)"
-trap 'rm -rf "$build_dir"' EXIT
-app_dir="$build_dir/AppExposeRestore.app"
-developer_dir="/Applications/Xcode.app/Contents/Developer"
+app_dir="$root_dir/build/AppExposeRestore.app"
+binary="$app_dir/Contents/MacOS/AppExposeRestore"
+cache_dir="$(mktemp -d "${TMPDIR:-/tmp}/app-expose-restore-build.XXXXXXXX")"
+trap 'rm -rf "$cache_dir"' EXIT
 signing_identity="${APP_EXPOSE_SIGNING_IDENTITY:--}"
-if [[ ! -d "$developer_dir" ]]; then
-  developer_dir="$(xcode-select -p)"
-fi
-mkdir -p "$build_dir/modulecache" "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+
+rm -rf "$app_dir"
+mkdir -p "$app_dir/Contents/MacOS"
 cp "$root_dir/Info.plist" "$app_dir/Contents/Info.plist"
-ditto "$root_dir/Resources" "$app_dir/Contents/Resources"
-DEVELOPER_DIR="$developer_dir" \
-CLANG_MODULE_CACHE_PATH="$build_dir/modulecache" \
-SWIFT_MODULE_CACHE_PATH="$build_dir/modulecache" \
-xcrun swiftc -O -module-cache-path "$build_dir/modulecache" \
-  "$root_dir"/Sources/*.swift -o "$app_dir/Contents/MacOS/AppExposeRestore"
-codesign --force --sign "$signing_identity" "$app_dir"
+ditto --norsrc --noextattr "$root_dir/Resources" "$app_dir/Contents/Resources"
+CLANG_MODULE_CACHE_PATH="$cache_dir" xcrun swiftc -O -module-cache-path "$cache_dir" \
+  -target "$(uname -m)-apple-macosx14.0" "$root_dir"/Sources/*.swift -o "$binary"
+
+# The app can read windows and keys, so refuse to build one that could talk to
+# the network or start other programs. This checks direct references only.
+if nm -u "$binary" | grep -E 'NSURLSession|URLSession|NSURLConnection|_nw_|CFSocket|CFStreamCreatePair|CFHTTP|_(socket|connect|getaddrinfo|system|popen|execve|posix_spawnp?|fork)$|NSTask|dlopen|dlsym'; then
+  echo "error: unexpected network, process or dynamic-loading symbol (above)" >&2
+  exit 1
+fi
+
+# Hardened runtime with no entitlements: other processes cannot inject code and
+# borrow this app's Accessibility or Screen Recording access.
+codesign --force --options runtime --sign "$signing_identity" "$app_dir"
 codesign --verify --deep --strict "$app_dir"
-ditto -c -k --keepParent --norsrc --noextattr --noacl "$app_dir" "$archive_path"
-echo "$archive_path"
+echo "$app_dir"
