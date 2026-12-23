@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pendingRaiseDeadline: TimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AccessibilityWindows.limitQueryTime()
         strip.onRestore = { [weak self] succeeded in
             self?.manualDisplay = false
             if !succeeded { NSSound.beep() }
@@ -177,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !window.application.isTerminated else { return }
 
         RestoreTrace.mark("deferred activate started")
-        _ = window.application.activate()
+        AccessibilityWindows.activate(window.application)
         RestoreTrace.mark("deferred activate returned")
         _ = AccessibilityWindows.raise(window, timeout: 0.9)
     }

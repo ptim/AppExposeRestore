@@ -14,6 +14,19 @@ struct WindowLookup {
 }
 
 enum AccessibilityWindows {
+    /// A hung app must not stall the main thread for Accessibility's default six
+    /// seconds, because key presses wait on it while the strip is visible.
+    static func limitQueryTime() {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
+    }
+
+    static func activate(_ application: NSRunningApplication) {
+        _ = application.activate()
+        // Background apps may be refused activation; Accessibility is not.
+        AXUIElementSetAttributeValue(AXUIElementCreateApplication(application.processIdentifier),
+                                     kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+    }
+
     static func minimizedWindows(of application: NSRunningApplication) -> WindowLookup {
         let appElement = AXUIElementCreateApplication(application.processIdentifier)
         var rawWindows: CFTypeRef?
@@ -71,6 +84,7 @@ enum AccessibilityWindows {
 
     @discardableResult
     static func restore(_ window: MinimizedWindow, raise: Bool) -> Bool {
+        AXUIElementSetMessagingTimeout(window.element, 3)
         RestoreTrace.mark("unminimize started")
         let unminimize = AXUIElementSetAttributeValue(window.element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         RestoreTrace.mark("unminimize returned \(unminimize.rawValue)")
@@ -78,7 +92,7 @@ enum AccessibilityWindows {
             return false
         }
         RestoreTrace.mark("activate started")
-        _ = window.application.activate()
+        activate(window.application)
         RestoreTrace.mark("activate returned")
         guard raise else {
             RestoreTrace.mark("raise deferred until Exposé closes")
