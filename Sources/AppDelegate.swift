@@ -51,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         applyPresentation()
         schedulePolling(every: 0.25)
         tick()
+        if !AXIsProcessTrusted() { promptForAccessibility() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -264,6 +265,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.target = self
         dockMenu.addItem(settings)
         return dockMenu
+    }
+
+    /// Adds the app to the Accessibility list, so it need not be found by hand.
+    private func promptForAccessibility() {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
     }
 
     @objc private func openAccessibilitySettings() {
