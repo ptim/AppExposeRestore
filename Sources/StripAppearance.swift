@@ -29,7 +29,6 @@ enum StripAppearance {
             let glass = NSGlassEffectView(frame: frame)
             glass.cornerRadius = 9
             glass.style = .clear
-            if #available(macOS 27.0, *) { glass.effectIsInteractive = true }
             glass.contentView = content
             return (glass, content)
         }
