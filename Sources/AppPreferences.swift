@@ -9,10 +9,15 @@ final class AppPreferences {
 
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    /// Before macOS 27, App Exposé still shows minimized windows itself.
+    static var systemNeedsStrip: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
+    init(defaults: UserDefaults = .standard, automaticByDefault: Bool = AppPreferences.systemNeedsStrip) {
         self.defaults = defaults
         defaults.register(defaults: [
-            Key.automatic: true,
+            Key.automatic: automaticByDefault,
             Key.menuBarIcon: true,
             Key.previews: true
         ])
