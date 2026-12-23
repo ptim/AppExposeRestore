@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>AppExposeRestore</string>
-    <key>CFBundleIdentifier</key><string>local.moritz.AppExposeRestore</string>
+    <key>CFBundleIdentifier</key><string>local.exposition.AppExposeRestore</string>
     <key>CFBundleName</key><string>App Exposé Restore</string>
     <key>CFBundleDisplayName</key><string>App Exposé Restore</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
