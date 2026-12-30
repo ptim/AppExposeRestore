@@ -8,6 +8,8 @@ final class MinimizedStrip: NSObject {
     }
 
     private var panel: NSPanel?
+    private var panelScreen: NSScreen?
+    private var positionDeadline: TimeInterval = 0
     private var windows: [MinimizedWindow] = []
     private var raiseOnRestore = true
     private var previewTask: Task<Void, Never>?
@@ -40,9 +42,8 @@ final class MinimizedStrip: NSObject {
 
         let pitch = StripAppearance.pitch
         let width = screen.frame.width
-        let bottom = max(screen.visibleFrame.minY, screen.frame.minY + DockList.height(on: screen))
         let inset = StripAppearance.needsTray ? StripAppearance.trayInset : 0
-        let frame = NSRect(x: screen.frame.minX, y: bottom + 16 - inset, width: width,
+        let frame = NSRect(x: screen.frame.minX, y: Self.bottom(on: screen), width: width,
                            height: StripAppearance.height + inset)
         let newPanel = NSPanel(contentRect: frame,
                                styleMask: [.borderless, .nonactivatingPanel],
@@ -114,6 +115,8 @@ final class MinimizedStrip: NSObject {
         newPanel.contentView = content
 
         panel = newPanel
+        panelScreen = screen
+        positionDeadline = ProcessInfo.processInfo.systemUptime + 1
         newPanel.orderFrontRegardless()
 
         navigator = StripNavigator(count: windows.count, mode: raiseOnRestore ? .standalone : .overExpose)
@@ -144,6 +147,21 @@ final class MinimizedStrip: NSObject {
                 forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main
             ) { [weak self] _ in self?.queueVisiblePreviews() }
             queueVisiblePreviews()
+        }
+    }
+
+    private static func bottom(on screen: NSScreen) -> CGFloat {
+        let dock = max(screen.visibleFrame.minY, screen.frame.minY + DockList.height(on: screen))
+        return dock + 16 - (StripAppearance.needsTray ? StripAppearance.trayInset : 0)
+    }
+
+    /// The Dock may not report its height until App Exposé has settled, so the
+    /// row is checked for a short while after it appears.
+    func updatePosition() {
+        guard let panel, let panelScreen, ProcessInfo.processInfo.systemUptime < positionDeadline else { return }
+        let bottom = Self.bottom(on: panelScreen)
+        if panel.frame.minY != bottom {
+            panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: bottom))
         }
     }
 
@@ -237,6 +255,7 @@ final class MinimizedStrip: NSObject {
         requestedPreviews = []
         panel?.close()
         panel = nil
+        panelScreen = nil
         windows = []
         previewViews = [:]
     }

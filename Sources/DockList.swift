@@ -11,15 +11,17 @@ enum DockList {
 
     /// Height of a Dock at the bottom of this screen, otherwise 0. App Exposé
     /// reveals an automatically hidden Dock, which `visibleFrame` ignores.
+    /// While the Dock cannot be measured, this estimates from its settings.
     static func height(on screen: NSScreen) -> CGFloat {
         guard let list = list(),
               let origin = value(list, kAXPositionAttribute), CFGetTypeID(origin) == AXValueGetTypeID(),
               let extent = value(list, kAXSizeAttribute), CFGetTypeID(extent) == AXValueGetTypeID()
-        else { return 0 }
+        else { return configuredHeight() }
         var position = CGPoint.zero
         var size = CGSize.zero
         guard AXValueGetValue(origin as! AXValue, .cgPoint, &position),
-              AXValueGetValue(extent as! AXValue, .cgSize, &size) else { return 0 }
+              AXValueGetValue(extent as! AXValue, .cgSize, &size),
+              size.width > 0, size.height > 0 else { return configuredHeight() }
         return height(position: position, size: size, screenX: screen.frame.minX...screen.frame.maxX)
     }
 
@@ -27,6 +29,18 @@ enum DockList {
     static func height(position: CGPoint, size: CGSize, screenX: ClosedRange<CGFloat>) -> CGFloat {
         guard size.width > size.height, screenX.contains(position.x + size.width / 2) else { return 0 }
         return size.height
+    }
+
+    private static func configuredHeight() -> CGFloat {
+        let settings = UserDefaults(suiteName: "com.apple.dock")
+        return estimatedHeight(orientation: settings?.string(forKey: "orientation"),
+                               tileSize: settings?.object(forKey: "tilesize") as? Double)
+    }
+
+    /// The Dock is its icons plus a margin: 84 points at the default size of 64.
+    static func estimatedHeight(orientation: String?, tileSize: Double?) -> CGFloat {
+        guard orientation == nil || orientation == "bottom" else { return 0 }
+        return CGFloat(tileSize ?? 64) + 20
     }
 
     /// Titles of every app's minimized windows. Empty if windows minimize into
@@ -78,10 +92,18 @@ enum DockList {
         return String(String.UnicodeScalarView(visible)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
+    private static var refusedUntil: TimeInterval = 0
+
     private static func list() -> AXUIElement? {
         guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
         else { return nil }
-        let children = value(AXUIElementCreateApplication(dock.processIdentifier), kAXChildrenAttribute)
+        // Asking takes macOS several milliseconds, so accept a refusal for a while.
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= refusedUntil else { return nil }
+        var children: CFTypeRef?
+        let result = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(dock.processIdentifier),
+                                                   kAXChildrenAttribute as CFString, &children)
+        if result == .apiDisabled { refusedUntil = now + 2 }
         // The Dock's own list has no subrole; the Command-Tab switcher's does.
         return (children as? [AXUIElement] ?? []).first {
             value($0, kAXRoleAttribute) as? String == kAXListRole as String &&

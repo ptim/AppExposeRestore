@@ -152,6 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if exposing { showAutomatically() }
+        strip.updatePosition()
         if !surface.overview { completePendingRaise() }
         if pendingRaise != nil, ProcessInfo.processInfo.systemUptime > pendingRaiseDeadline {
             pendingRaise = nil

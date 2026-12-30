@@ -32,6 +32,9 @@ struct DockListTests {
         precondition(arrange(["A long enough page title, part 2"],
                              ["A long enough page title, part 1", "A long enough page title, part 2"]) ==
                      ["0:A long enough page title, part 2"])
+        precondition(DockList.estimatedHeight(orientation: nil, tileSize: nil) == 84)
+        precondition(DockList.estimatedHeight(orientation: "bottom", tileSize: 40) == 60)
+        precondition(DockList.estimatedHeight(orientation: "left", tileSize: 40) == 0)
         print("DockListTests passed")
     }
 }
