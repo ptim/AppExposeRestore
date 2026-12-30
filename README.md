@@ -4,7 +4,7 @@ App Exposé Restore brings minimized windows back into **App Exposé** on macOS 
 
 This is an independent workaround for the missing minimized-window row in macOS 27. It does not modify macOS or replace your App Exposé shortcut. Detection relies on undocumented Dock and WindowManager window layers, so a macOS update may require an app update.
 
-> This is a fork of [moritzlg/AppExposeRestore](https://github.com/moritzlg/AppExposeRestore) that adds keyboard navigation, support for apps picked in the Command-Tab switcher, and a hardened build. These additions have not yet been tested on macOS 27.
+> This is a fork of [moritzlg/AppExposeRestore](https://github.com/moritzlg/AppExposeRestore) that adds keyboard navigation, support for apps picked in the Command-Tab switcher, and a hardened build. The keyboard flow has been tested on macOS 27.3 with one display.
 
 ## Keyboard
 
@@ -13,7 +13,7 @@ This is an independent workaround for the missing minimized-window row in macOS 
 3. Press `↓` to move into the row of minimized windows.
 4. Pick with `←` `→`, then press `Return`.
 
-`↑` goes back to the normal windows and `Esc` leaves App Exposé. The first plain `↓` always enters the row, even if App Exposé has several rows of normal windows. `Tab` hides the row, because App Exposé may move to another app. It returns if macOS reports the new app as active.
+`↑` goes back to the normal windows and `Esc` leaves App Exposé. The first plain `↓` always enters the row, even if App Exposé has several rows of normal windows. If `Tab` moves App Exposé to another app, the row follows.
 
 ## Screenshots
 
@@ -52,12 +52,14 @@ This repository distributes **source code only**. A downloadable app would need 
 
 | Permission | Why it is needed |
 | --- | --- |
-| Accessibility | Find minimized windows, restore the selected window, read the Command-Tab selection, and receive keys while the row is showing. |
+| Accessibility | Find minimized windows, restore the selected window, and use the Dock's order and titles. On macOS 27.3 this is **System & App Protection Override**. See below. |
 | Screen Recording | Show a still image of a minimized window in its card. This is optional; cards show the app icon when permission or an unambiguous image is unavailable. |
+
+On macOS 27.3, **Choose Apps** is enough: add each app whose minimized windows you want listed. macOS never lets a chosen-apps list include the Dock, so the row then appears a moment after App Exposé opens, uses each window's own title and order, and is positioned from the Dock's size setting. If an app picked in Command-Tab has only minimized windows, the row appears unless another listed app is in the same state. **Bypass System Protections** avoids these limits but gives the app far more access than it needs.
 
 The app links to the relevant macOS settings. Its source contains no network requests, analytics, or external dependencies. Window titles and preview images are used in memory and are not saved or transmitted by the app. Only preferences are persisted through macOS `UserDefaults`; diagnostic logs contain timing phases, counts, dimensions, and error codes, without titles or images. `build.sh` fails if the binary directly references common network or process APIs. That is a build check, not a network restriction enforced by macOS: Accessibility apps like this one cannot use the App Sandbox. Review the source before granting Accessibility and Screen Recording access.
 
-A key tap exists only while the row is on screen. Otherwise the app sees modifier keys only. Keys are never stored or logged. `Sources/StripNavigator.swift` holds the rules for which keys are taken. The hardened runtime, with no entitlements, stops other programs from loading code into the app to borrow its permissions.
+While the row is on screen, the app claims `↓` as a temporary system shortcut, and the other arrow keys and `Return` once the row is selected. Opened from the menu, it also claims `Esc`. macOS reports only those keys, so the app never sees what you type; otherwise it sees modifier keys only. `Sources/StripNavigator.swift` holds the rules for which keys are claimed. The hardened runtime, with no entitlements, stops other programs from loading code into the app to borrow its permissions.
 
 ## Controls and languages
 
