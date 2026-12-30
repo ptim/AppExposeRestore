@@ -13,11 +13,14 @@ struct AppPreferencesTests {
 
         preferences.automaticDisplay = false
         preferences.showPreviews = false
-        let reloaded = AppPreferences(defaults: defaults)
+        let reloaded = AppPreferences(defaults: defaults, automaticByDefault: true)
         precondition(!reloaded.automaticDisplay)
         precondition(!reloaded.showPreviews)
         defaults.removePersistentDomain(forName: suite)
         precondition(!AppPreferences(defaults: defaults, automaticByDefault: false).automaticDisplay)
+        // Switched off before macOS 27, then upgraded.
+        AppPreferences(defaults: defaults, automaticByDefault: false).automaticDisplay = false
+        precondition(AppPreferences(defaults: defaults, automaticByDefault: true).automaticDisplay)
         print("AppPreferencesTests passed")
     }
 }
