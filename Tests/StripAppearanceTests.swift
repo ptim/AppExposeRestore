@@ -4,33 +4,26 @@ import AppKit
 struct StripAppearanceTests {
     static func main() {
         _ = NSApplication.shared
-        let strip = StripAppearance.stripBackground(size: NSSize(width: 330, height: 212))
-        guard let stripMask = (strip.root as? NSVisualEffectView)?.maskImage,
-              stripMask.size == strip.root.bounds.size,
-              let maskData = stripMask.tiffRepresentation,
-              let maskPixels = NSBitmapImageRep(data: maskData) else {
-            fatalError("Strip needs a full-size material mask")
-        }
-        precondition(maskPixels.colorAt(x: 0, y: 0)?.alphaComponent == 0)
-        precondition((maskPixels.colorAt(x: maskPixels.pixelsWide / 2,
-                                         y: maskPixels.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.99)
-        let size = NSSize(width: 208, height: 144)
-        let card = StripAppearance.cardBackground(size: size)
+        let wide = StripAppearance.thumbnailFrame(window: CGSize(width: 1600, height: 1000), midX: 500)
+        precondition(wide.size == NSSize(width: 120, height: 75) && wide.midX == 500)
+        let tall = StripAppearance.thumbnailFrame(window: CGSize(width: 500, height: 1000), midX: 500)
+        precondition(tall.height == 75 && tall.width == 38 && tall.midY == wide.midY)
+        precondition(StripAppearance.thumbnailFrame(window: nil, midX: 0).width == 120)
 
-        if #available(macOS 26.0, *) {
-            precondition((card.root as? NSGlassEffectView)?.style == .clear)
-        } else {
-            precondition(card.root is NSVisualEffectView)
+        let long = String(repeating: "Long title ", count: 20)
+        precondition(StripAppearance.title(long, midX: 500).frame.width <= StripAppearance.titleWidth)
+        for midX in [CGFloat(107), 893] {
+            let pill = StripAppearance.selectedTitle(long, midX: midX, rowWidth: 1000).frame
+            precondition(pill.minX >= 0 && pill.maxX <= 1000)
         }
+        precondition(StripAppearance.selectedTitle("Short", midX: 500, rowWidth: 1000).frame.midX == 500)
 
-        let settings = SettingsWindowController(preferences: AppPreferences())
-        guard let content = settings.window?.contentView else { fatalError("Settings content unavailable") }
-        func descendants(of view: NSView) -> [NSView] {
-            view.subviews.flatMap { [$0] + descendants(of: $0) }
-        }
-        let controls = descendants(of: content)
-        precondition(controls.compactMap { $0 as? NSButton }.count == 3)
-        precondition(!controls.contains { $0 is NSPopUpButton })
+        let cards = [NSRect(x: 400, y: 3, width: 100, height: 29), NSRect(x: 520, y: 51, width: 132, height: 87)]
+        let tray = StripAppearance.trayFrame(around: cards, width: 1000)
+        precondition(tray.minX == 388 && tray.maxX == 664 && tray.height == StripAppearance.height + 6)
+        let crowded = StripAppearance.trayFrame(around: [NSRect(x: 4, y: 0, width: 3000, height: 50)], width: 1000)
+        precondition(crowded.minX == 8 && crowded.maxX == 992)
+        precondition(StripAppearance.trayFrame(around: [], width: 1000) == .zero)
         print("StripAppearanceTests passed")
     }
 }

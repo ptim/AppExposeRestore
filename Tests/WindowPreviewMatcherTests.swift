@@ -37,6 +37,16 @@ struct WindowPreviewMatcherTests {
         let missingTitle = WindowPreviewCandidate(windowID: 105, processID: pid, frame: first,
                                                   title: nil, isOnScreen: false)
         precondition(WindowPreviewMatcher.match([requests[0]], to: [missingTitle]).isEmpty)
+        // An exact ID tells apart windows that otherwise look the same.
+        let twinFrame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let twins = [1, 2].map { WindowPreviewCandidate(windowID: $0, processID: 7, frame: twinFrame,
+                                                        title: "New tab", isOnScreen: false) }
+        func twin(_ index: Int, id: CGWindowID, process: pid_t = 7) -> WindowPreviewRequest {
+            WindowPreviewRequest(index: index, processID: process, frame: twinFrame, title: "New tab", windowID: id)
+        }
+        precondition(WindowPreviewMatcher.match([twin(0, id: 2), twin(1, id: 1)], to: twins) == [0: 2, 1: 1])
+        precondition(WindowPreviewMatcher.match([twin(0, id: 0)], to: twins).isEmpty)
+        precondition(WindowPreviewMatcher.match([twin(0, id: 2, process: 8)], to: twins).isEmpty)
         print("WindowPreviewMatcherTests passed")
     }
 }

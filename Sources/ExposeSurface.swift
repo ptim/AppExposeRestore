@@ -7,21 +7,29 @@ final class ExposeSurface {
     struct Snapshot {
         let applicationExpose: Bool
         let overview: Bool
+        var windows: [ExposeTarget.Window] = []
     }
 
-    private var dockPID: pid_t?
-    private var windowManagerPID: pid_t?
+    private var dock: NSRunningApplication?
+    private var windowManager: NSRunningApplication?
 
     init() { refreshProcesses() }
 
     func isVisible() -> Bool { snapshot().applicationExpose }
 
     func snapshot() -> Snapshot {
-        Self.classify(currentWindows(), dockPID: dockPID, windowManagerPID: windowManagerPID)
+        let windows = currentWindows()
+        var snapshot = Self.classify(windows, dockPID: dock?.processIdentifier,
+                                     windowManagerPID: windowManager?.processIdentifier)
+        let system = [dock?.processIdentifier, windowManager?.processIdentifier,
+                      ProcessInfo.processInfo.processIdentifier].compactMap { $0 }
+        snapshot.windows = Self.applicationWindows(in: windows, excluding: Set(system))
+        return snapshot
     }
 
     private func currentWindows() -> [[String: Any]] {
-        if dockPID == nil || windowManagerPID == nil { refreshProcesses() }
+        // Dock and WindowManager get new process IDs whenever they restart.
+        if dock?.isTerminated != false || windowManager?.isTerminated != false { refreshProcesses() }
         return (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
     }
 
@@ -31,6 +39,26 @@ final class ExposeSurface {
 
     static func containsSurface(in windows: [[String: Any]], dockPID: pid_t?, windowManagerPID: pid_t?) -> Bool {
         classify(windows, dockPID: dockPID, windowManagerPID: windowManagerPID).overview
+    }
+
+    /// Apps with ordinary windows that are not on screen, such as minimized ones.
+    static func ownersOfOffscreenWindows() -> Set<pid_t> {
+        let all = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? []
+        let offscreen = all.filter { $0[kCGWindowIsOnscreen as String] as? Bool != true }
+        return Set(applicationWindows(in: offscreen, excluding: []).map(\.processID))
+    }
+
+    /// Ordinary visible windows, without the empty ones some apps keep around.
+    static func applicationWindows(in windows: [[String: Any]], excluding system: Set<pid_t>) -> [ExposeTarget.Window] {
+        windows.compactMap { info in
+            guard info[kCGWindowLayer as String] as? Int == 0,
+                  let owner = info[kCGWindowOwnerPID as String] as? Int, !system.contains(pid_t(owner)),
+                  info[kCGWindowAlpha as String] as? Double ?? 1 > 0,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+                  frame.width > 1, frame.height > 1 else { return nil }
+            return ExposeTarget.Window(id: info[kCGWindowNumber as String] as? Int ?? 0, processID: pid_t(owner), frame: frame)
+        }
     }
 
     private static func classify(_ windows: [[String: Any]], dockPID: pid_t?, windowManagerPID: pid_t?) -> Snapshot {
@@ -61,7 +89,7 @@ final class ExposeSurface {
     }
 
     private func refreshProcesses() {
-        dockPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier
-        windowManagerPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.WindowManager").first?.processIdentifier
+        dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+        windowManager = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.WindowManager").first
     }
 }

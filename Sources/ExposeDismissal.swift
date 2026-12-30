@@ -9,6 +9,9 @@ enum ExposeDismissal {
             RestoreTrace.mark("Exposé dismissal event unavailable")
             return
         }
+        // Command may still be held; without this Dock would see Command-Escape.
+        down.flags = []
+        up.flags = []
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         RestoreTrace.mark("Exposé dismissal requested")

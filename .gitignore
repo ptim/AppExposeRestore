@@ -13,3 +13,4 @@
 *.xcarchive/
 *.dSYM/
 DerivedData/
+build/
