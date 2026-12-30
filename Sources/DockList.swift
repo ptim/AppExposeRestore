@@ -9,6 +9,10 @@ enum DockList {
         let title: String
     }
 
+    /// From macOS 27.3, Accessibility can be allowed for chosen apps only, and
+    /// macOS then always refuses the Dock.
+    static var isReadable: Bool { list() != nil }
+
     /// Height of a Dock at the bottom of this screen, otherwise 0. App Exposé
     /// reveals an automatically hidden Dock, which `visibleFrame` ignores.
     /// While the Dock cannot be measured, this estimates from its settings.

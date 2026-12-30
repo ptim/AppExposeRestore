@@ -27,7 +27,9 @@ start_test() {
 start_test StripNavigatorTests StripNavigator.swift
 start_test AppSwitcherTests AppSwitcher.swift
 start_test DockListTests DockList.swift
-start_test ExposeSurfaceTests ExposeSurface.swift
+start_test ExposeSurfaceTests ExposeSurface.swift ExposeTarget.swift ExposeMotion.swift
+start_test ExposeTargetTests ExposeTarget.swift ExposeMotion.swift
+start_test ExposeMotionTests ExposeMotion.swift ExposeTarget.swift
 start_test WindowPreviewMatcherTests WindowPreviewMatcher.swift
 start_test AccessibilityWindowsTests AccessibilityWindows.swift Localization.swift RestoreTrace.swift
 start_test AppPreferencesTests AppPreferences.swift

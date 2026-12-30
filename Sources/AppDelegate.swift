@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var wasExposing = false
     private var shownProcessID: pid_t?
     private var lookupAttempts = 0
+    private var exposeTarget: ExposeTarget?
+    private var exposeTargetKnown = false
+    private var searchedWithoutWindows = false
+    private var restingWindows: [ExposeTarget.Window] = []
+    private var exposeOpenedAt: TimeInterval = 0
     private var switcherSelection: (app: NSRunningApplication, time: TimeInterval)?
     private var modifierMonitor: Any?
     private var fastPollingDeadline: TimeInterval = 0
@@ -127,7 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         installModifierMonitorIfPossible()
         let modifiers = CGEventSource.flagsState(.combinedSessionState)
         if !modifiers.isDisjoint(with: [.maskCommand, .maskControl]) { fastPollingDeadline = now + 1 }
-        schedulePolling(every: exposing || now < fastPollingDeadline ? 0.05 : 0.25)
+        // App Exposé's opening animation decides when the row can appear.
+        let opening = exposing && (!wasExposing || now - exposeOpenedAt < 1)
+        schedulePolling(every: opening ? 0.016 : exposing ? 0.05 : now < fastPollingDeadline ? 0.03 : 0.25)
         // Until App Exposé is up, remember what Command-Tab is pointing at.
         if !wasExposing, modifiers.contains(.maskCommand),
            let selected = eligible(AppSwitcher.selectedApplication()) {
@@ -140,8 +147,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             wasExposing = exposing
             shownProcessID = nil
             lookupAttempts = 0
-            if exposing, let selection = switcherSelection, now - selection.time < 0.6 {
-                lastApplication = selection.app
+            exposeTarget = nil
+            exposeTargetKnown = false
+            searchedWithoutWindows = false
+            exposeOpenedAt = now
+            if exposing {
+                if let selection = switcherSelection, now - selection.time < 0.6 { lastApplication = selection.app }
+                // Command-Tab may have picked another app. Only the Dock can say so
+                // at once; without it, wait to see whose windows are shown.
+                exposeTarget = ExposeTarget(guess: lastApplication?.processIdentifier, isReliable: DockList.isReadable,
+                                            resting: restingWindows, screens: Self.displayFrames())
             }
             switcherSelection = nil
             // However it was opened, a strip must not outlive App Exposé: it
@@ -151,13 +166,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 manualDisplay = false
             }
         }
-        if exposing { showAutomatically() }
+        if exposing { followExpose(surface.windows, at: now) } else { restingWindows = surface.windows }
         strip.updatePosition()
         if !surface.overview { completePendingRaise() }
         if pendingRaise != nil, ProcessInfo.processInfo.systemUptime > pendingRaiseDeadline {
             pendingRaise = nil
             RestoreTrace.mark("deferred raise expired")
         }
+    }
+
+    private static func displayFrames() -> [CGRect] {
+        var displays = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(16, &displays, &count) == .success else { return [] }
+        return displays.prefix(Int(count)).map(CGDisplayBounds)
+    }
+
+    private func followExpose(_ windows: [ExposeTarget.Window], at now: TimeInterval) {
+        switch exposeTarget?.update(windows, at: now) ?? .unknown {
+        case .unknown: break
+        case .app(let processID):
+            if lastApplication?.processIdentifier != processID {
+                guard let app = eligible(NSRunningApplication(processIdentifier: processID)) else { return }
+                lastApplication = app
+            }
+            searchedWithoutWindows = false
+            if !exposeTargetKnown { markExpose("app known") }
+            exposeTargetKnown = true
+            showAutomatically()
+        case .none:
+            guard !searchedWithoutWindows else { break }
+            searchedWithoutWindows = true
+            if !manualDisplay { strip.hide() }
+            shownProcessID = nil
+            let app = onlyApplicationWithoutOpenWindows()
+            exposeTargetKnown = app != nil
+            if let app {
+                lastApplication = app
+                showAutomatically()
+            }
+        }
+    }
+
+    private func markExpose(_ event: String) {
+        let delay = Int((ProcessInfo.processInfo.systemUptime - exposeOpenedAt) * 1000)
+        RestoreTrace.mark("\(event) \(delay) ms after App Exposé")
+    }
+
+    /// App Exposé shows no windows, so its app had none on screen before either.
+    /// Never guess if several such apps have minimized windows.
+    private func onlyApplicationWithoutOpenWindows() -> NSRunningApplication? {
+        let visible = exposeTarget?.initialOwners ?? []
+        let offscreen = ExposeSurface.ownersOfOffscreenWindows()
+        let candidates = NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && eligible($0) != nil && offscreen.contains($0.processIdentifier) &&
+                !visible.contains($0.processIdentifier) && !AccessibilityWindows.minimizedWindows(of: $0).windows.isEmpty
+        }
+        RestoreTrace.mark("apps with only minimized windows: \(candidates.count)")
+        return candidates.count == 1 ? candidates[0] : nil
     }
 
     /// Shows the strip once per app. App Exposé can move on to another app.
@@ -254,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         strip.show(windows, appName: app.localizedName ?? L10n.text("generic.app"), raiseOnRestore: !wasExposing,
                    showsPreviews: preferences.showPreviews)
+        if wasExposing { markExpose("row shown") }
         return true
     }
 
@@ -287,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automaticItem.state = preferences.automaticDisplay ? .on : .off
         if !preferences.automaticDisplay, !manualDisplay { strip.hide() }
         shownProcessID = nil
-        if wasExposing { showAutomatically() }
+        if wasExposing, exposeTargetKnown { showAutomatically() }
     }
 
     @objc private func togglePreviews() {
