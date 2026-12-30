@@ -14,6 +14,38 @@ enum StripAppearance {
     private static let titleMidY: CGFloat = 20
     private static let selectedTitleMidY: CGFloat = 17.5
 
+    /// From macOS 27, App Exposé leaves no room for the row, so its windows and
+    /// their titles lie underneath.
+    static var needsTray: Bool { ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27 }
+    static let trayInset: CGFloat = 6
+
+    /// Just wide enough for the row's contents, and never wider than the screen.
+    static func trayFrame(around contents: [NSRect], width: CGFloat) -> NSRect {
+        let bounds = contents.reduce(NSRect.null) { $0.union($1) }
+        guard !bounds.isNull else { return .zero }
+        let minX = max(8, bounds.minX - 12)
+        let maxX = min(width - 8, bounds.maxX + 12)
+        return NSRect(x: minX, y: 0, width: max(0, maxX - minX), height: height + trayInset)
+    }
+
+    /// Hides what is underneath enough to keep the row readable.
+    static func tray(frame: NSRect) -> NSView {
+        let view = NSVisualEffectView(frame: frame)
+        view.appearance = NSAppearance(named: .vibrantDark)
+        view.material = .hudWindow
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 22
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        let tint = NSView(frame: view.bounds)
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = NSColor(white: 0.08, alpha: 0.6).cgColor
+        view.addSubview(tint)
+        return view
+    }
+
     /// Fits a window of this size into the row, centered on `midX`.
     static func thumbnailFrame(window: CGSize?, midX: CGFloat) -> NSRect {
         var size = largestThumbnail

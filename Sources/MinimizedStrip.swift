@@ -41,7 +41,9 @@ final class MinimizedStrip: NSObject {
         let pitch = StripAppearance.pitch
         let width = screen.frame.width
         let bottom = max(screen.visibleFrame.minY, screen.frame.minY + DockList.height(on: screen))
-        let frame = NSRect(x: screen.frame.minX, y: bottom + 16, width: width, height: StripAppearance.height)
+        let inset = StripAppearance.needsTray ? StripAppearance.trayInset : 0
+        let frame = NSRect(x: screen.frame.minX, y: bottom + 16 - inset, width: width,
+                           height: StripAppearance.height + inset)
         let newPanel = NSPanel(contentRect: frame,
                                styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered,
@@ -52,13 +54,15 @@ final class MinimizedStrip: NSObject {
         newPanel.backgroundColor = .clear
         newPanel.hasShadow = false
         newPanel.hidesOnDeactivate = false
+        // The default fade would only add to the wait.
+        newPanel.animationBehavior = .none
 
-        let scroll = NSScrollView(frame: NSRect(origin: .zero, size: frame.size))
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: inset, width: width, height: StripAppearance.height))
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.hasVerticalScroller = false
         let rowWidth = max(width, CGFloat(windows.count) * pitch)
-        let row = NSView(frame: NSRect(x: 0, y: 0, width: rowWidth, height: frame.height))
+        let row = NSView(frame: NSRect(x: 0, y: 0, width: rowWidth, height: StripAppearance.height))
         previewLeftInset = (rowWidth - CGFloat(windows.count) * pitch) / 2
         for (index, window) in windows.enumerated() {
             let midX = previewLeftInset + (CGFloat(index) + 0.5) * pitch
@@ -99,8 +103,13 @@ final class MinimizedStrip: NSObject {
         highlight(nil)
         scroll.documentView = row
         scroll.setAccessibilityLabel(L10n.format("strip.heading", appName))
-        // No backdrop: clicks between the cards fall through to App Exposé.
+        // Clicks beside the cards, or beside the tray, fall through to App Exposé.
         let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        if StripAppearance.needsTray {
+            let contents = cards.flatMap { [$0.highlight.frame, $0.title.frame] }
+            content.addSubview(StripAppearance.tray(
+                frame: StripAppearance.trayFrame(around: contents, width: width)))
+        }
         content.addSubview(scroll)
         newPanel.contentView = content
 
