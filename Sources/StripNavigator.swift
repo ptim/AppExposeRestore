@@ -1,33 +1,36 @@
-import CoreGraphics
+import Carbon.HIToolbox
 
 /// Pure keyboard state machine for the strip. It has no access to the event
-/// system, so every rule about which keys are swallowed can be unit tested.
+/// system, so every rule about which keys are claimed can be unit tested.
 struct StripNavigator {
     enum Mode {
-        /// Drawn over native App Exposé: Dock keeps every key we do not use.
+        /// Drawn over native App Exposé, which keeps every key we do not claim.
         case overExpose
-        /// Opened from the menu: any unrelated key closes the strip.
+        /// Opened from the menu.
         case standalone
     }
 
     enum Outcome: Equatable {
-        case pass            // deliver the key to the system untouched
-        case swallow         // ours, but nothing changes
-        case select(Int?)    // ours, highlight changed (nil = back to Exposé)
-        case activate(Int)   // ours, restore this window
-        case close           // ours, close the strip
-        case closeAndPass    // not ours: close the strip and deliver the key
+        case ignore          // nothing changes
+        case select(Int?)    // highlight changed (nil = back to Exposé)
+        case activate(Int)   // restore this window
+        case close
     }
 
-    enum Key {
-        static let returnKey: Int64 = 36
-        static let tab: Int64 = 48
-        static let escape: Int64 = 53
-        static let enter: Int64 = 76
-        static let left: Int64 = 123
-        static let right: Int64 = 124
-        static let down: Int64 = 125
-        static let up: Int64 = 126
+    enum Key: Int, CaseIterable {
+        case down, up, left, right, returnKey, enter, escape
+
+        var code: Int {
+            switch self {
+            case .down: return kVK_DownArrow
+            case .up: return kVK_UpArrow
+            case .left: return kVK_LeftArrow
+            case .right: return kVK_RightArrow
+            case .returnKey: return kVK_Return
+            case .enter: return kVK_ANSI_KeypadEnter
+            case .escape: return kVK_Escape
+            }
+        }
     }
 
     let count: Int
@@ -40,42 +43,34 @@ struct StripNavigator {
         selection = mode == .standalone && count > 0 ? 0 : nil
     }
 
-    mutating func handle(keyCode: Int64, flags: CGEventFlags, isRepeat: Bool) -> Outcome {
-        guard count > 0 else { return .pass }
-        // Command may still be held after Command-Tab. Any other modifier means
-        // a different shortcut, such as Control-Down to leave App Exposé.
-        guard flags.isDisjoint(with: [.maskControl, .maskAlternate, .maskShift]) else {
-            return unrelated()
-        }
-        // Switching apps inside App Exposé makes the listed windows stale.
-        if keyCode == Key.tab { return .closeAndPass }
+    /// Claimed keys never reach App Exposé or another app, so claim only those
+    /// that do something now. App Exposé handles Escape itself.
+    var claimedKeys: Set<Key> {
+        guard count > 0 else { return [] }
+        guard selection != nil else { return [.down] }
+        let keys: Set<Key> = [.down, .up, .left, .right, .returnKey, .enter]
+        return mode == .standalone ? keys.union([.escape]) : keys
+    }
 
+    mutating func handle(_ key: Key) -> Outcome {
+        guard claimedKeys.contains(key) else { return .ignore }
         guard let current = selection else {
-            // A repeat is still the key press that opened App Exposé.
-            guard keyCode == Key.down, !isRepeat else { return .pass }
             selection = 0
             return .select(0)
         }
-        switch keyCode {
-        case Key.left, Key.right:
-            let next = min(max(current + (keyCode == Key.right ? 1 : -1), 0), count - 1)
-            guard next != current else { return .swallow }
+        switch key {
+        case .left, .right:
+            let next = min(max(current + (key == .right ? 1 : -1), 0), count - 1)
+            guard next != current else { return .ignore }
             selection = next
             return .select(next)
-        case Key.up:
-            guard mode == .overExpose, !isRepeat else { return .swallow }
+        case .up:
+            guard mode == .overExpose else { return .ignore }
             selection = nil
             return .select(nil)
-        case Key.down:
-            return .swallow
-        case Key.returnKey, Key.enter:
-            return isRepeat ? .swallow : .activate(current)
-        case Key.escape:
-            return mode == .standalone ? .close : .pass
-        default:
-            return unrelated()
+        case .down: return .ignore
+        case .returnKey, .enter: return .activate(current)
+        case .escape: return .close
         }
     }
-
-    private func unrelated() -> Outcome { mode == .standalone ? .closeAndPass : .pass }
 }

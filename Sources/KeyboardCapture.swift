@@ -1,63 +1,116 @@
-import CoreGraphics
+import Carbon.HIToolbox
 import Foundation
 
-/// Receives key presses only between `start` and `stop`, which is only while the
-/// strip is on screen. No tap exists otherwise. Keys are never stored or logged.
+/// Claims a few keys as system-wide shortcuts while the strip is on screen.
+/// macOS reports only those keys, so the app never sees anyone's typing. This
+/// needs no permission, unlike an event tap, which macOS 27.3 also keeps from
+/// seeing App Exposé's keys unless the app may control everything.
 final class KeyboardCapture {
-    /// Return true to swallow the key. Runs on the main thread and must be quick,
-    /// because the whole system waits for the answer.
-    typealias Handler = (_ keyCode: Int64, _ flags: CGEventFlags, _ isRepeat: Bool) -> Bool
+    typealias Key = StripNavigator.Key
 
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
-    private var handler: Handler?
+    private static let signature: OSType = 0x4145_5250 // "AERP"
+    private var eventHandler: EventHandlerRef?
+    private var registered: [Key: [EventHotKeyRef]] = [:]
+    private var waiting: Set<Key> = []
+    private var releaseTimer: Timer?
+    private var onKey: ((Key) -> Void)?
 
     deinit { stop() }
 
     @discardableResult
-    func start(_ handler: @escaping Handler) -> Bool {
+    func start(_ keys: Set<Key>, onKey: @escaping (Key) -> Void) -> Bool {
         stop()
-        let callback: CGEventTapCallBack = { _, type, event, context in
-            guard let context else { return Unmanaged.passUnretained(event) }
+        var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
             let capture = Unmanaged<KeyboardCapture>.fromOpaque(context).takeUnretainedValue()
-            return capture.receive(type, event) ? nil : Unmanaged.passUnretained(event)
-        }
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-            eventsOfInterest: CGEventMask(1) << CGEventType.keyDown.rawValue,
-            callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else {
+            return capture.receive(event) ? noErr : OSStatus(eventNotHandledErr)
+        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &eventHandler)
+        guard status == noErr else {
             RestoreTrace.mark("keyboard capture unavailable")
             return false
         }
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        self.tap = tap
-        self.source = source
-        self.handler = handler
+        self.onKey = onKey
+        update(keys)
+        guard !registered.isEmpty || !waiting.isEmpty else {
+            stop()
+            RestoreTrace.mark("keyboard capture unavailable")
+            return false
+        }
         RestoreTrace.mark("keyboard capture started")
         return true
     }
 
+    /// Claims exactly these keys and gives back the others.
+    func update(_ keys: Set<Key>) {
+        guard eventHandler != nil else { return }
+        for key in Set(registered.keys).subtracting(keys) { release(key) }
+        waiting.formIntersection(keys)
+        for key in keys where registered[key] == nil {
+            // Still held from opening App Exposé: that press is not for the strip.
+            if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.code)) {
+                waiting.insert(key)
+            } else {
+                register(key)
+            }
+        }
+        scheduleReleaseCheck()
+    }
+
     func stop() {
-        handler = nil
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
-        if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
-        CFMachPortInvalidate(tap)
-        self.tap = nil
-        source = nil
+        releaseTimer?.invalidate()
+        releaseTimer = nil
+        waiting = []
+        onKey = nil
+        for key in Array(registered.keys) { release(key) }
+        guard let eventHandler else { return }
+        RemoveEventHandler(eventHandler)
+        self.eventHandler = nil
         RestoreTrace.mark("keyboard capture stopped")
     }
 
-    private func receive(_ type: CGEventType, _ event: CGEvent) -> Bool {
-        if type == .tapDisabledByTimeout {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
-            return false
+    private func scheduleReleaseCheck() {
+        guard !waiting.isEmpty else {
+            releaseTimer?.invalidate()
+            releaseTimer = nil
+            return
         }
-        guard type == .keyDown, let handler else { return false }
-        return handler(event.getIntegerValueField(.keyboardEventKeycode), event.flags,
-                       event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        guard releaseTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            for key in self.waiting
+            where !CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(key.code)) {
+                self.waiting.remove(key)
+                self.register(key)
+            }
+            self.scheduleReleaseCheck()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        releaseTimer = timer
+    }
+
+    private func register(_ key: Key) {
+        // Command may still be held after Command-Tab.
+        registered[key] = [0, cmdKey].compactMap { modifiers in
+            var reference: EventHotKeyRef?
+            let id = EventHotKeyID(signature: Self.signature, id: UInt32(key.rawValue))
+            let status = RegisterEventHotKey(UInt32(key.code), UInt32(modifiers), id,
+                                             GetApplicationEventTarget(), 0, &reference)
+            return status == noErr ? reference : nil
+        }
+        if registered[key]?.isEmpty == true { registered[key] = nil }
+    }
+
+    private func release(_ key: Key) {
+        registered.removeValue(forKey: key)?.forEach { UnregisterEventHotKey($0) }
+    }
+
+    private func receive(_ event: EventRef) -> Bool {
+        var id = EventHotKeyID()
+        guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+              id.signature == Self.signature, let key = Key(rawValue: Int(id.id)) else { return false }
+        onKey?(key)
+        return true
     }
 }

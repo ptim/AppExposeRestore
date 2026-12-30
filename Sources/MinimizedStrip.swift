@@ -120,10 +120,10 @@ final class MinimizedStrip: NSObject {
         newPanel.orderFrontRegardless()
 
         navigator = StripNavigator(count: windows.count, mode: raiseOnRestore ? .standalone : .overExpose)
-        // Without Accessibility there is no tap; do not suggest that keys work.
-        if keyboard.start({ [weak self] code, flags, isRepeat in
-            self?.handleKey(code, flags: flags, isRepeat: isRepeat) ?? false
-        }) { highlight(navigator.selection) }
+        // If the keys are unavailable, do not suggest that they work.
+        if keyboard.start(navigator.claimedKeys, onKey: { [weak self] key in self?.handleKey(key) }) {
+            highlight(navigator.selection)
+        }
 
         // App Exposé closes itself on a backdrop click. Opened from the menu, the
         // row has to notice clicks elsewhere. This sees other apps' clicks only.
@@ -200,29 +200,20 @@ final class MinimizedStrip: NSObject {
         })
     }
 
-    private func handleKey(_ code: Int64, flags: CGEventFlags, isRepeat: Bool) -> Bool {
-        let outcome = navigator.handle(keyCode: code, flags: flags, isRepeat: isRepeat)
+    private func handleKey(_ key: StripNavigator.Key) {
+        let outcome = navigator.handle(key)
         switch outcome {
-        case .pass: return false
-        case .swallow: return true
+        case .ignore: break
         case .select(let index):
             highlight(index)
-            return true
-        // The tap is torn down by these, so leave its callback first.
-        case .activate(let index):
+            keyboard.update(navigator.claimedKeys)
+        // The shortcuts are removed by these, so leave their callback first.
+        case .activate, .close:
             let current = generation
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == current else { return }
-                self.restore(at: index)
+                if case .activate(let index) = outcome { self.restore(at: index) } else { self.close() }
             }
-            return true
-        case .close, .closeAndPass:
-            let current = generation
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.generation == current else { return }
-                self.close()
-            }
-            return outcome == .close
         }
     }
 
